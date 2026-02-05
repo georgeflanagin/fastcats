@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import requests
+import sys
 from sys import exit, path
 from tqdm import tqdm
 from warnings import warn as warning
@@ -151,13 +152,15 @@ class Fast_cats_session:
                     raise Exception(f"Found multiple people with the name '{user_first}, {user_last}'")
                 matched_netid = netid_and_department.split(", ")[0]
 
+        """
         if not matched_netid:
             logger.warning(f"Could not find user: '{user_last}, {user_first}'")
             print(f"Could not find user: '{user_last}, {user_first}'")
+        else:
+            logger.debug(f"found netid {matched_netid} for user '{user_last}, {user_first}'")
+        """
 
-        logger.debug(f"found netid {matched_netid} for user '{user_last}, {user_first}'")
-
-        return matched_netid
+        return (matched_netid, user_first+" "+user_last)
         
 
     def remove_user_from_group(self, gid: str, user_netid: str) -> int:
@@ -201,10 +204,18 @@ def parse_netid_input(session, netid_input):
                 if len(line) == 0:
                     continue # blank line
                 if "," in line: # name, fetch netid
-                    last, first = re.sub(r"\s+","", line).split(",")
-                    found_netid = session.get_netid_from_user_name(last,first)
+                    csv_split = re.sub(r"\s+","", line).split(",")
+                    last, first = csv_split[0], csv_split[-1]
+                    # unknown ordering, try lastname, firstname
+                    found_netid, actual_name = session.get_netid_from_user_name(last,first)
+                    if not found_netid: # if not, try firstname, lastname
+                        found_netid, actual_name = session.get_netid_from_user_name(first,last)
                     if found_netid:
                         users.append(found_netid)
+                        print(f"found user {found_netid} for name: {actual_name}")
+                    else:
+                        logger.warning(f"Could not find user: '{last}, {first}'")
+                        print(f"Could not find user: '{last}, {first}'")
                 else: # just a netid
                     users.append(line)
     except: # one input
@@ -223,6 +234,7 @@ def main(args):
     group = args.group
     netid_input = args.input
     do_it = args.do_it
+    if args.netids_only: do_it=False
     remove = args.remove
     
     s = Fast_cats_session(get_credentials())
@@ -279,7 +291,7 @@ if __name__ == "__main__":
     accounts on CATS.
     What CATS does, FastCATS does better!
                         -----
-             (\___//)  -----    ...
+             (\___/)   -----    ...
             (= *.* =)    -----  .   .
                         ----      ..
         """,
@@ -289,6 +301,8 @@ if __name__ == "__main__":
         help="Name of group to add the users to. Defaults to HPC (for spydur access)")
     parser.add_argument('-i', '--input', type=str, default="",
         help="Input file name with netids, or the one netid to be added.")
+    parser.add_argument('--netids-only', action='store_true',
+        help="Print the netids and exit. Do not add accounts.")
     parser.add_argument('-r', '--remove', action='store_true',
         help="Remove the provided netids from the group.")
     parser.add_argument('-z', '--zap', action='store_true',
